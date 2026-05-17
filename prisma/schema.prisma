@@ -1,0 +1,214 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  EMPLOYEE
+  MANAGER
+  ADMIN
+}
+
+enum GoalStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  LOCKED
+}
+
+enum UomType {
+  NUMERIC
+  PERCENTAGE
+  TIMELINE
+  ZERO_BASED
+}
+
+enum ProgressMode {
+  MIN
+  MAX
+  TIMELINE
+  ZERO
+}
+
+enum CheckInQuarter {
+  Q1
+  Q2
+  Q3
+  Q4
+}
+
+enum CheckInStatus {
+  NOT_STARTED
+  ON_TRACK
+  COMPLETED
+}
+
+model Department {
+  id          String       @id @default(cuid())
+  name        String       @unique
+  users       User[]
+  sharedGoals SharedGoal[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+}
+
+model User {
+  id            String            @id @default(cuid())
+  name          String
+  email         String            @unique
+  passwordHash  String
+  role          Role              @default(EMPLOYEE)
+  title         String
+  departmentId  String?
+  managerId     String?
+  department    Department?       @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  manager       User?             @relation("ManagerReports", fields: [managerId], references: [id], onDelete: SetNull)
+  reports       User[]            @relation("ManagerReports")
+  goals         Goal[]
+  comments      ManagerComment[]
+  auditLogs     AuditLog[]
+  notifications Notification[]
+  reviews       QuarterlyReview[]
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  @@index([role])
+  @@index([departmentId])
+}
+
+model Cycle {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  startsAt  DateTime
+  endsAt    DateTime
+  isActive  Boolean  @default(true)
+  goals     Goal[]
+  reviews   QuarterlyReview[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model SharedGoal {
+  id           String     @id @default(cuid())
+  title        String
+  description  String
+  targetValue  Float
+  uom          UomType
+  progressMode ProgressMode
+  departmentId String
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  children     Goal[]
+  createdById  String
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@index([departmentId])
+}
+
+model Goal {
+  id             String           @id @default(cuid())
+  title          String
+  description    String
+  thrustArea     String
+  uom            UomType
+  progressMode   ProgressMode
+  targetValue    Float
+  currentValue   Float            @default(0)
+  weightage      Int
+  status         GoalStatus       @default(DRAFT)
+  lockedAt       DateTime?
+  dueDate        DateTime?
+  ownerId        String
+  owner          User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  cycleId        String
+  cycle          Cycle            @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  sharedGoalId   String?
+  sharedGoal     SharedGoal?      @relation(fields: [sharedGoalId], references: [id], onDelete: SetNull)
+  checkIns       GoalCheckIn[]
+  comments       ManagerComment[]
+  auditLogs      AuditLog[]
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@index([ownerId, cycleId])
+  @@index([status])
+  @@index([sharedGoalId])
+}
+
+model GoalCheckIn {
+  id              String        @id @default(cuid())
+  goalId          String
+  goal            Goal          @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  quarter         CheckInQuarter
+  achievement     Float
+  completionDate  DateTime?
+  status          CheckInStatus @default(NOT_STARTED)
+  employeeNotes   String?
+  managerFeedback String?
+  progressScore   Float         @default(0)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@unique([goalId, quarter])
+  @@index([quarter, status])
+}
+
+model ManagerComment {
+  id        String   @id @default(cuid())
+  goalId    String
+  goal      Goal     @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  body      String
+  createdAt DateTime @default(now())
+}
+
+model QuarterlyReview {
+  id        String         @id @default(cuid())
+  userId    String
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cycleId   String
+  cycle     Cycle          @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  quarter   CheckInQuarter
+  score     Float
+  summary   String
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  @@unique([userId, cycleId, quarter])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String
+  actor     User     @relation(fields: [actorId], references: [id], onDelete: Cascade)
+  goalId    String?
+  goal      Goal?    @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  action    String
+  entity    String
+  before    Json?
+  after     Json?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  @@index([actorId, createdAt])
+  @@index([entity])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  body      String
+  href      String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, isRead])
+}
